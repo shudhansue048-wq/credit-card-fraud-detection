@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Advanced Fraud Detection Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        @import url('https://rsms.me/inter/inter.css');
+        body { font-family: 'Inter', sans-serif; background-color: #111827; color: #d1d5db; }
+        .nav-btn { flex-1 md:flex-none flex items-center justify-center px-4 py-2 rounded-md transition-colors duration-200; }
+        .nav-active { background-color: #4f46e5; color: #ffffff; }
+        .stat-card { background-color: #1f2937; border-radius: 0.5rem; padding: 1.5rem; }
+        .log-item { background-color: #1f2937; padding: 0.75rem; border-radius: 0.25rem; margin-bottom: 0.5rem; font-size: 0.875rem; cursor: pointer; transition: background-color 0.2s; }
+        .log-item:hover { background-color: #374151; }
+        #map { height: 60vh; border-radius: 0.5rem; z-index: 1; }
+        .leaflet-tile-pane { filter: brightness(0.6) invert(1) contrast(3) hue-rotate(200deg) saturate(0.3) brightness(0.7); }
+        #toast { visibility: hidden; min-width: 250px; background-color: #ef4444; color: #fff; text-align: center; border-radius: 2px; padding: 16px; position: fixed; z-index: 1000; right: 30px; top: 30px; }
+        #toast.show { visibility: visible; -webkit-animation: fadein 0.5s, fadeout 0.5s 4.5s; animation: fadein 0.5s, fadeout 0.5s 4.5s; }
+        @-webkit-keyframes fadein { from {top: 0; opacity: 0;} to {top: 30px; opacity: 1;} }
+        @keyframes fadein { from {top: 0; opacity: 0;} to {top: 30px; opacity: 1;} }
+        @-webkit-keyframes fadeout { from {top: 30px; opacity: 1;} to {top: 0; opacity: 0;} }
+        @keyframes fadeout { from {top: 30px; opacity: 1;} to {top: 0; opacity: 0;} }
+        .modal { display: none; position: fixed; z-index: 1001; left: 0; top: 0; width: 100%; height: 100%; overflow: auto; background-color: rgba(0,0,0,0.6); }
+        .modal-content { background-color: #1f2937; margin: 15% auto; padding: 20px; border: 1px solid #888; width: 80%; max-width: 500px; border-radius: 0.5rem; }
+        .close-button { color: #aaa; float: right; font-size: 28px; font-weight: bold; cursor: pointer; }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+    <div id="toast">High-Risk Transaction Detected!</div>
+    <div id="transactionModal" class="modal">
+        <div class="modal-content">
+            <span class="close-button">&times;</span>
+            <h2 class="text-2xl font-bold text-white mb-4">Transaction Details</h2>
+            <div id="modal-body" class="text-gray-300"></div>
+        </div>
+    </div>
+
+    <div class="max-w-7xl mx-auto">
+        <header class="flex justify-between items-center mb-6">
+            <h1 class="text-2xl md:text-3xl font-bold text-white">Advanced Fraud Detection System</h1>
+        </header>
+
+        <nav class="flex space-x-1 md:space-x-4 mb-6 bg-gray-800 p-2 rounded-lg">
+            <button data-tab="dashboard" class="nav-btn nav-active">Dashboard</button>
+            <button data-tab="summary" class="nav-btn">Summary</button>
+            <button data-tab="geo" class="nav-btn">Geo Analytics</button>
+        </nav>
+
+        <main id="content">
+            <div id="dashboard-page" class="tab-page">
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <div class="stat-card"><h2 class="text-xl font-semibold mb-4 text-white">Live Feed (Click for details)</h2><div id="live-feed-log" class="h-[60vh] overflow-y-auto"></div></div>
+                    <div class="stat-card"><h2 class="text-xl font-semibold mb-4 text-white">Fraud Alert Log</h2><div id="fraud-alert-log" class="h-[60vh] overflow-y-auto"></div></div>
+                </div>
+            </div>
+
+            <div id="summary-page" class="tab-page hidden">
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-6">
+                    <div class="stat-card text-center"><h3 class="text-lg font-medium text-gray-400">Total Transactions</h3><p id="total-transactions" class="text-4xl font-bold text-white mt-2">0</p></div>
+                    <div class="stat-card text-center"><h3 class="text-lg font-medium text-gray-400">Fraud Alerts</h3><p id="fraud-alerts" class="text-4xl font-bold text-red-500 mt-2">0</p></div>
+                    <div class="stat-card text-center"><h3 class="text-lg font-medium text-gray-400">Fraud Rate</h3><p id="fraud-rate" class="text-4xl font-bold text-yellow-400 mt-2">0.00%</p></div>
+                    <div class="stat-card text-center"><h3 class="text-lg font-medium text-gray-400">Highest Risk</h3><p id="highest-risk" class="text-4xl font-bold text-orange-400 mt-2">0</p></div>
+                </div>
+                <div class="stat-card">
+                    <h2 class="text-xl font-semibold mb-4 text-white">Transaction Risk Distribution</h2>
+                    <div class="relative h-96"><canvas id="riskChart"></canvas></div>
+                </div>
+            </div>
+            
+            <div id="geo-page" class="tab-page hidden">
+                <div class="stat-card"><h2 class="text-xl font-semibold mb-4 text-white">Transaction Geo-Plotter</h2><div id="map"></div></div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        // --- CONFIGURATION & MOCK DATA ---
+        const location_coords = {
+            "Mumbai": [19.0760, 72.8777], "Delhi": [28.7041, 77.1025], "Bangalore": [12.9716, 77.5946],
+            "Pune": [18.5204, 73.8567], "Chennai": [13.0827, 80.2707], "Hyderabad": [17.3850, 78.4867],
+            "Foreign ATM": [22.3193, 114.1694], "Remote Village": [25.7946, 84.8619], "Unknown Cafe": [26.8467, 80.9462]
+        };
+
+        // --- STATE MANAGEMENT ---
+        let transactionCount = 0;
+        let fraudCount = 0;
+        let highestRisk = 0;
+        let riskDistribution = [0, 0, 0]; // [low, medium, high]
+
+        // --- UI ELEMENTS ---
+        const ui = {
+            total: document.getElementById('total-transactions'),
+            fraud: document.getElementById('fraud-alerts'),
+            rate: document.getElementById('fraud-rate'),
+            risk: document.getElementById('highest-risk'),
+            feed: document.getElementById('live-feed-log'),
+            fraudLog: document.getElementById('fraud-alert-log'),
+            toast: document.getElementById('toast'),
+            modal: document.getElementById('transactionModal'),
+            modalBody: document.getElementById('modal-body'),
+            closeBtn: document.querySelector('.close-button')
+        };
+        const riskChartCtx = document.getElementById('riskChart').getContext('2d');
+        let riskChart, map;
+
+        const fraudIcon = new L.Icon({ iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-red.png', shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/0.7.7/images/marker-shadow.png', iconSize: [25, 41], iconAnchor: [12, 41], popupAnchor: [1, -34], shadowSize: [41, 41] });
+        const normalIcon = new L.Icon({ iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-blue.png', shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/0.7.7/images/marker-shadow.png', iconSize: [25, 41], iconAnchor: [12, 41], popupAnchor: [1, -34], shadowSize: [41, 41] });
+
+        // --- RISK SCORING & COLORS ---
+        const getRiskColor = (score) => {
+            if (score > 75) return 'border-red-500';
+            if (score > 50) return 'border-yellow-500';
+            return 'border-green-500';
+        };
+
+        // --- UI UPDATES ---
+        function updateDashboard(tx) {
+            transactionCount++;
+            if (tx.is_fraud) fraudCount++;
+            if (tx.risk_score > highestRisk) highestRisk = tx.risk_score;
+            if (tx.risk_score <= 50) riskDistribution[0]++;
+            else if (tx.risk_score <= 75) riskDistribution[1]++;
+            else riskDistribution[2]++;
+
+            ui.total.textContent = transactionCount;
+            ui.fraud.textContent = fraudCount;
+            ui.rate.textContent = `${((fraudCount / transactionCount) * 100).toFixed(2)}%`;
+            ui.risk.textContent = highestRisk;
+
+            const feedItem = document.createElement('div');
+            feedItem.className = `log-item border-l-4 ${getRiskColor(tx.risk_score)}`;
+            feedItem.innerHTML = `<span>${new Date(tx.timestamp).toLocaleTimeString()} | User: ${tx.user} | Risk: ${tx.risk_score}</span>`;
+            feedItem.onclick = () => showModal(tx);
+            ui.feed.prepend(feedItem);
+            
+            if (tx.is_fraud) {
+                const fraudItem = feedItem.cloneNode(true);
+                fraudItem.onclick = () => showModal(tx);
+                ui.fraudLog.prepend(fraudItem);
+            }
+
+            if (map && location_coords[tx.location]) {
+                const marker = L.marker(location_coords[tx.location], { icon: tx.is_fraud ? fraudIcon : normalIcon });
+                marker.addTo(map).bindPopup(`<b>${tx.location}</b><br>User: ${tx.user}<br>Amount: ₹${tx.amount.toFixed(2)}`);
+            }
+            
+            riskChart.data.datasets[0].data = riskDistribution;
+            riskChart.update();
+
+            if (tx.risk_score > 75) showToast();
+        }
+
+        // --- MODAL & TOAST LOGIC ---
+        ui.closeBtn.onclick = () => ui.modal.style.display = "none";
+        window.onclick = (event) => { if (event.target == ui.modal) ui.modal.style.display = "none"; };
+        
+        function showModal(tx) {
+            ui.modalBody.innerHTML = `
+                <p><strong>Transaction ID:</strong> ${tx.id}</p><p><strong>User:</strong> ${tx.user}</p>
+                <p><strong>Amount:</strong> ₹${tx.amount.toFixed(2)}</p><p><strong>Location:</strong> ${tx.location}</p>
+                <p><strong>Timestamp:</strong> ${new Date(tx.timestamp).toLocaleString()}</p>
+                <p class="mt-4 text-xl"><strong>Risk Score:</strong> <span class="${getRiskColor(tx.risk_score).replace('border', 'text')}">${tx.risk_score}</span></p>
+            `;
+            ui.modal.style.display = "block";
+        }
+
+        function showToast() {
+            ui.toast.className = "show";
+            setTimeout(() => { ui.toast.className = ui.toast.className.replace("show", ""); }, 5000);
+        }
+
+        // --- NAVIGATION ---
+        document.querySelectorAll('.nav-btn').forEach(button => {
+            button.addEventListener('click', () => {
+                const targetTab = button.dataset.tab;
+                document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.remove('nav-active'));
+                button.classList.add('nav-active');
+                document.querySelectorAll('.tab-page').forEach(page => {
+                    page.id === `${targetTab}-page` ? page.classList.remove('hidden') : page.classList.add('hidden');
+                });
+                if (targetTab === 'geo' && map) setTimeout(() => map.invalidateSize(), 10);
+            });
+        });
+        
+        // --- INITIALIZATION & WEBSOCKET CONNECTION ---
+        document.addEventListener('DOMContentLoaded', () => {
+            // Initialize Chart
+            riskChart = new Chart(riskChartCtx, {
+                type: 'doughnut',
+                data: { labels: ['Low Risk (0-50)', 'Medium Risk (51-75)', 'High Risk (76-100)'], datasets: [{ data: [0, 0, 0], backgroundColor: ['#22c55e', '#f59e0b', '#ef4444'] }] },
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'top', labels: { color: '#d1d5db' } } } }
+            });
+
+            // Initialize Map
+            map = L.map('map').setView([20.5937, 78.9629], 4.5);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+
+            // --- REAL-TIME DATA CONNECTION ---
+            const socket = new WebSocket('ws://localhost:8765');
+
+            socket.onopen = function(e) {
+                console.log("[open] Connection established");
+            };
+
+            socket.onmessage = function(event) {
+                const newTransaction = JSON.parse(event.data);
+                console.log("[message] Data received from server: ", newTransaction);
+                // Use the existing function to update the entire dashboard with the new data
+                updateDashboard(newTransaction);
+            };
+
+            socket.onclose = function(event) {
+                if (event.wasClean) {
+                    console.log(`[close] Connection closed cleanly, code=${event.code} reason=${event.reason}`);
+                } else {
+                    console.log('[close] Connection died');
+                    alert('Connection to the server has been lost. Please refresh the page or restart the server.');
+                }
+            };
+
+            socket.onerror = function(error) {
+                console.error(`[error] ${error.message}`);
+                alert('Failed to connect to the WebSocket server. Please ensure the Python script is running.');
+            };
+        });
+    </script>
+</body>
+</html>
